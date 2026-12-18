@@ -7,8 +7,35 @@ reproducible, verifiable static code evidence for the Unified Architecture Graph
 """
 
 import ast
-from dataclasses import dataclass
+import sys
+from dataclasses import dataclass, field
 from pathlib import Path
+
+from app.core import (
+    Edge,
+    Evidence,
+    EvidenceSource,
+    Node,
+    NodeType,
+    RelationType,
+    UnifiedGraph,
+)
+
+# Default directories skipped when the caller does not pass an explicit file list
+DEFAULT_IGNORED_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        "__pycache__",
+        "node_modules",
+        "dist",
+        "build",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".mypy_cache",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -205,3 +232,195 @@ def extract_imports_from_file(
     # Sort deterministically by line number and statement for reproducible diffs
     records.sort(key=lambda item: (item.line_number, item.raw_statement))
     return records, None
+
+
+@dataclass
+class PythonAnalysisResult:
+    """Output bundle returned after scanning a Python project with AST analysis.
+
+    Attributes:
+        graph (UnifiedGraph): Populated unified architecture graph.
+        files_scanned (int): Total number of Python files processed.
+        warnings (list[str]): Non-fatal parse warnings collected during the scan.
+    """
+
+    graph: UnifiedGraph
+    files_scanned: int = 0
+    warnings: list[str] = field(default_factory=list)
+
+
+class PythonASTAnalyzer:
+    """Static Python analyzer that populates a UnifiedGraph with code evidence.
+
+    Scans Python source files using the standard-library AST parser, registers
+    every internal module as a graph node, and connects dependencies via
+    ``RelationType.IMPORTS`` edges backed by line-accurate ``Evidence`` records.
+    """
+
+    def __init__(
+        self,
+        include_external: bool = True,
+        include_stdlib: bool = False,
+        ignored_dirs: frozenset[str] = DEFAULT_IGNORED_DIRS,
+    ) -> None:
+        """Configure filtering behavior for external and standard-library imports.
+
+        Args:
+            include_external (bool): If True, third-party packages are added as
+                ``NodeType.EXTERNAL`` nodes (e.g., ``external:networkx``).
+            include_stdlib (bool): If True, Python standard-library imports are
+                also recorded as external nodes. Disabled by default to avoid
+                cluttering architectural diagrams.
+            ignored_dirs (frozenset[str]): Directory names skipped during default
+                filesystem traversal.
+        """
+        self.include_external = include_external
+        self.include_stdlib = include_stdlib
+        self.ignored_dirs = ignored_dirs
+
+    def analyze(
+        self,
+        root_path: Path,
+        project_name: str | None = None,
+        graph: UnifiedGraph | None = None,
+        files: list[Path] | None = None,
+    ) -> PythonAnalysisResult:
+        """Analyze a Python repository and populate a UnifiedGraph.
+
+        Args:
+            root_path (Path): Root directory of the target Python project.
+            project_name (str | None): Name for a newly created graph when
+                ``graph`` is None. Defaults to ``root_path.name``.
+            graph (UnifiedGraph | None): Existing graph to enrich, or None to
+                instantiate a new ``UnifiedGraph``.
+            files (list[Path] | None): Explicit list of Python files to scan.
+                When None, discovers ``.py`` files under ``root_path`` while
+                skipping ``ignored_dirs``.
+
+        Returns:
+            PythonAnalysisResult: Populated graph, scanned file count, and any
+                non-fatal parse warnings.
+
+        Raises:
+            FileNotFoundError: If ``root_path`` does not exist or is not a directory.
+        """
+        resolved_root = root_path.resolve()
+        if not resolved_root.is_dir():
+            raise FileNotFoundError(f"Project directory not found: '{root_path}'")
+
+        target_graph = graph or UnifiedGraph(
+            project_name=project_name or resolved_root.name
+        )
+        python_files = (
+            sorted(file_path.resolve() for file_path in files)
+            if files is not None
+            else self._discover_files(resolved_root)
+        )
+
+        # Pass 1: register every internal module node before creating any edges
+        internal_modules: dict[str, Path] = {}
+        for file_path in python_files:
+            module_name, is_package = path_to_module_name(file_path, resolved_root)
+            posix_path = file_path.relative_to(resolved_root).as_posix()
+            internal_modules[module_name] = file_path
+            target_graph.add_node(
+                Node(
+                    id=module_name,
+                    name=module_name,
+                    node_type=NodeType.MODULE,
+                    file_path=posix_path,
+                    metadata={"is_package": is_package},
+                )
+            )
+
+        # Pass 2: parse imports and wire internal/external dependency edges
+        warnings: list[str] = []
+        for file_path in python_files:
+            records, error = extract_imports_from_file(file_path, resolved_root)
+            if error is not None:
+                warnings.append(error)
+                continue
+
+            for record in records:
+                target_id = self._resolve_target(record, internal_modules, target_graph)
+                # Ignore unresolved targets and self-imports to keep graph clean
+                if target_id is None or target_id == record.source_module:
+                    continue
+
+                evidence = Evidence(
+                    source_type=EvidenceSource.CODE,
+                    observed_value=record.raw_statement,
+                    file_path=record.file_path,
+                    line_number=record.line_number,
+                    confidence=1.0,
+                )
+                target_graph.add_edge(
+                    Edge(
+                        source_id=record.source_module,
+                        target_id=target_id,
+                        relation_type=RelationType.IMPORTS,
+                        evidences=[evidence],
+                    )
+                )
+
+        return PythonAnalysisResult(
+            graph=target_graph,
+            files_scanned=len(python_files),
+            warnings=warnings,
+        )
+
+    def _discover_files(self, root_path: Path) -> list[Path]:
+        """Find all Python files under root_path while skipping ignored folders.
+
+        Args:
+            root_path (Path): Resolved project root directory.
+
+        Returns:
+            list[Path]: Deterministically sorted list of discovered ``.py`` files.
+        """
+        discovered: list[Path] = []
+        for path in root_path.rglob("*.py"):
+            relative_parts = path.relative_to(root_path).parts
+            if any(part in self.ignored_dirs for part in relative_parts[:-1]):
+                continue
+            discovered.append(path)
+        return sorted(discovered)
+
+    def _resolve_target(
+        self,
+        record: ParsedImport,
+        internal_modules: dict[str, Path],
+        graph: UnifiedGraph,
+    ) -> str | None:
+        """Match an extracted import against internal modules or external packages.
+
+        Args:
+            record (ParsedImport): Single parsed import statement.
+            internal_modules (dict[str, Path]): Map of known repository module IDs.
+            graph (UnifiedGraph): Graph where external package nodes are added on demand.
+
+        Returns:
+            str | None: Target node ID to connect, or None if filtered out.
+        """
+        for candidate in record.candidate_targets:
+            if candidate in internal_modules:
+                return candidate
+
+        # Unresolved relative imports point inside the project, never to external packages
+        if record.is_relative or not self.include_external:
+            return None
+
+        top_level = record.candidate_targets[0].split(".")[0]
+        if top_level in sys.stdlib_module_names and not self.include_stdlib:
+            return None
+
+        external_id = f"external:{top_level}"
+        graph.add_node(
+            Node(
+                id=external_id,
+                name=top_level,
+                node_type=NodeType.EXTERNAL,
+                metadata={"is_stdlib": top_level in sys.stdlib_module_names},
+            )
+        )
+        return external_id
