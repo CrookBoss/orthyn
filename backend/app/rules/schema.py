@@ -149,17 +149,13 @@ class ArchitectureConfig(BaseModel):
         defined_layers: set[str] = set()
         for layer in self.layers:
             if layer.name in defined_layers:
-                raise ValueError(
-                    f"Duplicate layer name '{layer.name}' in architecture config."
-                )
+                raise ValueError(f"Duplicate layer name '{layer.name}' in architecture config.")
             defined_layers.add(layer.name)
 
         seen_rule_ids: set[str] = set()
         for rule in self.rules:
             if rule.id in seen_rule_ids:
-                raise ValueError(
-                    f"Duplicate rule id '{rule.id}' in architecture config."
-                )
+                raise ValueError(f"Duplicate rule id '{rule.id}' in architecture config.")
             seen_rule_ids.add(rule.id)
 
             # Fail fast when a rule points to a layer missing from the layers list
@@ -173,8 +169,6 @@ class ArchitectureConfig(BaseModel):
                 )
 
         if self.cycles is not None and self.cycles.id in seen_rule_ids:
-            raise ValueError(
-                f"Cycle rule id '{self.cycles.id}' duplicates a dependency rule id."
-            )
+            raise ValueError(f"Cycle rule id '{self.cycles.id}' duplicates a dependency rule id.")
 
         return self

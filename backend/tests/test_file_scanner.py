@@ -18,7 +18,7 @@ from app.analyzers.file_scanner import discover_python_files
 
 def test_discover_python_files_basic(tmp_path: Path) -> None:
     """
-    All .py files in the temporary folder are found and returned.
+    All .py files in the temporary folder are found and returned with correct names.
     """
     (tmp_path / "main.py").write_text("print('hello World :)')", encoding="utf-8")
     (tmp_path / "utils.py").write_text("def helper(): pass", encoding="utf-8")
@@ -28,6 +28,8 @@ def test_discover_python_files_basic(tmp_path: Path) -> None:
 
     assert len(result) == 3
     assert all(p.suffix == ".py" for p in result)
+    names = sorted(p.name for p in result)
+    assert names == ["main.py", "models.py", "utils.py"]
 
 
 def test_discover_python_files_ignores_env_and_venv(tmp_path: Path) -> None:
@@ -63,6 +65,22 @@ def test_discover_python_files_ignores_env_and_venv(tmp_path: Path) -> None:
     assert len(env_files) == 0
 
 
+def test_discover_python_files_ignores_env_directory(tmp_path: Path) -> None:
+    """
+    .env directory (virtual env) is skipped entirely; .py inside it not scanned.
+    """
+    env_dir = tmp_path / ".env"
+    env_dir.mkdir()
+    (env_dir / "lib" / "site-packages").mkdir(parents=True)
+    (env_dir / "lib" / "site-packages" / "secret.py").write_text("SECRET=123", encoding="utf-8")
+
+    (tmp_path / "app.py").write_text("print('app')", encoding="utf-8")
+
+    result = discover_python_files(tmp_path)
+    assert len(result) == 1
+    assert result[0].name == "app.py"
+
+
 def test_discover_python_files_ignores_other_dirs(tmp_path: Path) -> None:
     """
     .git, __pycache__, node_modules, dist, build folders are skipped.
@@ -70,7 +88,7 @@ def test_discover_python_files_ignores_other_dirs(tmp_path: Path) -> None:
     # .git
     git_dir = tmp_path / ".git"
     git_dir.mkdir()
-    (git_dir / "config.py").write_text("# git config")
+    (git_dir / "config.py").write_text("# git config", encoding="utf-8")
 
     # __pycache__ with .py file (not .pyc, since rglob("*.py") already excludes .pyc)
     pycache_dir = tmp_path / "__pycache__"
@@ -101,19 +119,76 @@ def test_discover_python_files_ignores_other_dirs(tmp_path: Path) -> None:
     assert result[0].name == "main.py"
 
 
+def test_discover_python_files_case_insensitive(tmp_path: Path) -> None:
+    """
+    Windows-style case variations are ignored (.ENV.py, Venv, Node_Modules).
+    """
+    # .ENV.py should be excluded
+    (tmp_path / ".ENV.py").write_text("SECRET=123", encoding="utf-8")
+
+    # Venv/ (capital V) should be excluded
+    venv_dir = tmp_path / "Venv"
+    venv_dir.mkdir()
+    (venv_dir / "lib.py").write_text("# lib", encoding="utf-8")
+
+    # node_modules/ (capital N,M) should be excluded
+    node_dir = tmp_path / "Node_Modules"
+    node_dir.mkdir()
+    (node_dir / "pkg.py").write_text("# pkg", encoding="utf-8")
+
+    (tmp_path / "app.py").write_text("print('app')", encoding="utf-8")
+
+    result = discover_python_files(tmp_path)
+    assert len(result) == 1
+    assert result[0].name == "app.py"
+
+
+def test_discover_python_files_build_root_folder(tmp_path: Path) -> None:
+    """
+    Root folder named 'build' still allows scanning of real .py files inside.
+    Only nested ignored dirs are filtered, not the root itself.
+    """
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    (build_dir / "app.py").write_text("print('app')", encoding="utf-8")
+    (build_dir / "utils.py").write_text("def helper(): pass", encoding="utf-8")
+
+    result = discover_python_files(build_dir)
+
+    assert len(result) == 2
+    names = sorted(p.name for p in result)
+    assert names == ["app.py", "utils.py"]
+
+
+def test_discover_python_files_nested_node_modules(tmp_path: Path) -> None:
+    """
+    Deeply nested node_modules/x/y.py is skipped.
+    """
+    node_modules = tmp_path / "a" / "b" / "node_modules" / "x" / "y"
+    node_modules.mkdir(parents=True)
+    (node_modules / "deep.py").write_text("print('deep')", encoding="utf-8")
+
+    (tmp_path / "app.py").write_text("print('app')", encoding="utf-8")
+
+    result = discover_python_files(tmp_path)
+    assert len(result) == 1
+    assert result[0].name == "app.py"
+
+
 def test_discover_python_files_returns_sorted(tmp_path: Path) -> None:
     """
-    Returned list is alphabetically (deterministically) sorted.
+    Returned list is alphabetically (deterministically) sorted across subfolders.
     """
-    (tmp_path / "zebra.py").write_text("# z", encoding="utf-8")
+    sub = tmp_path / "subfolder"
+    sub.mkdir()
+    (sub / "zebra.py").write_text("# z", encoding="utf-8")
     (tmp_path / "alpha.py").write_text("# a", encoding="utf-8")
-    (tmp_path / "mid.py").write_text("# m", encoding="utf-8")
+    (sub / "mid.py").write_text("# m", encoding="utf-8")
 
     result = discover_python_files(tmp_path)
 
-    names = [p.name for p in result]
-    assert names == ["alpha.py", "mid.py", "zebra.py"]
-    assert names == sorted(names)
+    paths = [str(p) for p in result]
+    assert paths == sorted(paths, key=lambda s: s.casefold())
 
 
 def test_discover_python_files_raises_on_missing_dir(tmp_path: Path) -> None:
@@ -173,29 +248,89 @@ def test_discover_python_files_turkish_characters(tmp_path: Path) -> None:
     Compatibility with Turkish character file names.
     """
     (tmp_path / "veri.py").write_text("print('merhaba')", encoding="utf-8")
-    (tmp_path / "musteri.py").write_text("printf('U u o o')", encoding="utf-8")
-    (tmp_path / "sifre.py").write_text("print('sifre')", encoding="utf-8")
+    (tmp_path / "müşteri.py").write_text("print('müşteri')", encoding="utf-8")
+    (tmp_path / "şifre.py").write_text("print('şifre')", encoding="utf-8")
 
     result = discover_python_files(tmp_path)
 
     assert len(result) == 3
     names = [p.name for p in result]
     assert "veri.py" in names
-    assert "musteri.py" in names
-    assert "sifre.py" in names
+    assert "müşteri.py" in names
+    assert "şifre.py" in names
 
 
 def test_discover_python_files_deeply_nested(tmp_path: Path) -> None:
     """
-    Deeply nested folder structure.
+    Deeply nested folder structure returns exact expected path.
     """
     deep = tmp_path / "a" / "b" / "c" / "d" / "e"
     deep.mkdir(parents=True)
     (deep / "deep_file.py").write_text("print('deep')", encoding="utf-8")
 
+    expected = deep / "deep_file.py"
+    result = discover_python_files(tmp_path)
+
+    assert result == [expected]
+
+
+def test_discover_python_files_raises_on_file_path(tmp_path: Path) -> None:
+    """
+    NotADirectoryError is raised when root_path is a file, not a directory.
+    """
+    file_path = tmp_path / "some_file.txt"
+    file_path.write_text("not a directory", encoding="utf-8")
+
+    with pytest.raises(NotADirectoryError):
+        discover_python_files(file_path)
+
+
+def test_discover_python_files_empty_py_file(tmp_path: Path) -> None:
+    """
+    0 byte boş .py dosyası bulunmalı, hata vermemeli.
+    """
+    empty_py = tmp_path / "empty.py"
+    empty_py.write_text("", encoding="utf-8")
+
     result = discover_python_files(tmp_path)
 
     assert len(result) == 1
-    assert result[0].name == "deep_file.py"
-    assert "a" in str(result[0])
-    assert "e" in str(result[0])
+    assert result[0].name == "empty.py"
+
+
+def test_discover_python_files_uppercase_extension(tmp_path: Path) -> None:
+    """
+    .PY (büyük harf) uzantısı da .py olarak bulunmalı.
+    """
+    (tmp_path / "test.PY").write_text("print('hello')", encoding="utf-8")
+    (tmp_path / "normal.py").write_text("print('normal')", encoding="utf-8")
+
+    result = discover_python_files(tmp_path)
+
+    assert len(result) == 2
+    names = sorted(p.name for p in result)
+    assert names == ["normal.py", "test.PY"]
+
+
+def test_discover_python_files_broken_symlink(tmp_path: Path) -> None:
+    """
+    Kırık sembolik link (hedef yok) atlanmalı, hata vermemeli.
+    Windows'ta symlink oluşturulamazsa skip.
+    """
+    import os
+
+    # Kırık link: hedef yok
+    broken_link = tmp_path / "broken_link.py"
+    try:
+        os.symlink("/nonexistent/target.py", broken_link)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symbolic link could not be created (Windows limitation)")
+
+    (tmp_path / "real.py").write_text("print('real')", encoding="utf-8")
+
+    result = discover_python_files(tmp_path)
+
+    assert len(result) == 1
+    assert result[0].name == "real.py"
+    names = [p.name for p in result]
+    assert "broken_link.py" not in names

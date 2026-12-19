@@ -8,6 +8,7 @@ security policy.
 Orthyn's "Secure File Scanner" (step 3) requirements.
 """
 
+import os
 from pathlib import Path
 
 # Default directory and file patterns to exclude.
@@ -24,58 +25,108 @@ DEFAULT_IGNORED_DIRS: frozenset[str] = frozenset(
         ".pytest_cache",
         ".ruff_cache",
         ".mypy_cache",
+        ".env",
     }
 )
 
+# Pre-compute casefolded set for fast case-insensitive matching.
+_IGNORED_CF: frozenset[str] = frozenset(n.casefold() for n in DEFAULT_IGNORED_DIRS)
 
-def _is_ignored(path: Path, root_path: Path) -> bool:
+
+def _should_skip_dir(name: str) -> bool:
+    """Return True if a directory name should be ignored."""
+    n = name.casefold()
+    return n in _IGNORED_CF or n.startswith(".env.")
+
+
+def discover_python_files(root_path: str | Path) -> list[Path]:
     """
-    Returns True if any part of the given path is in the ignored list.
-    Uses relative path from root_path to avoid false positives when a
-    parent directory happens to share an ignored name (e.g. C:\\...\\build\\my_project).
-    .env and .env.* files are also caught here.
-    """
-    try:
-        relative_parts = path.relative_to(root_path).parts
-    except ValueError:
-        # path is not under root_path, treat as not ignored
-        return False
+    Recursively scan all .py files under root_path.
 
-    for part in relative_parts:
-        if part in DEFAULT_IGNORED_DIRS:
-            return True
-
-    # Check file name (.env, .env.development, .env.production, etc.)
-    file_name = path.name
-    return file_name == ".env" or file_name.startswith(".env.")
-
-
-def discover_python_files(root_path: Path) -> list[Path]:
-    """
-    Recursively scans all .py files in the given folder path and
-    returns them as an alphabetically sorted list.
+    Ignored directories (.git, .venv, node_modules, dist, build, .env, etc.)
+    are pruned *before* descent so their contents are never visited.
+    Symbolic links and Windows junctions pointing outside the tree are skipped.
+    Only regular files ending in .py (case-insensitive) are returned.
+    Files named .env.* are excluded.
 
     Args:
-        root_path: The root folder path to scan.
+        root_path: Path to the root folder to scan.
 
     Returns:
-        Alphabetically sorted list of .py file paths.
+        Alphabetically sorted list of .py file Paths (casefold key).
 
     Raises:
-        FileNotFoundError: If root_path does not exist or is not a directory.
+        TypeError: If root_path is not a path-like object.
+        FileNotFoundError: If root_path does not exist.
+        NotADirectoryError: If root_path is not a directory.
+        RuntimeError: If a symlink loop is detected during resolution.
     """
-    if not root_path.resolve().is_dir():
-        raise FileNotFoundError(f"folder not found or is not a directory: {root_path}")
+    if not isinstance(root_path, (str, Path)):
+        raise TypeError("root_path must be a str or pathlib.Path")
 
-    python_files: list[Path] = []
+    root_path = Path(root_path)
 
-    for file_path in root_path.rglob("*.py"):
-        if not file_path.is_file() or file_path.is_symlink():
-            continue
-        if not _is_ignored(file_path, root_path):
-            python_files.append(file_path)
+    try:
+        resolved_root = root_path.resolve()
+    except RuntimeError as exc:
+        raise RuntimeError(f"symlink loop detected while resolving {root_path}") from exc
 
-    # Deterministic (alphabetical) sorting
-    python_files.sort()
+    if not resolved_root.exists():
+        raise FileNotFoundError(f"folder not found: {root_path}")
 
-    return python_files
+    if not resolved_root.is_dir():
+        raise NotADirectoryError(f"specified path is not a directory: {root_path}")
+
+    found: list[Path] = []
+
+    for dirpath, dirnames, filenames in os.walk(root_path, followlinks=False):
+        current = Path(dirpath)
+
+        # Prune ignored directories in-place so os.walk never descends into them.
+        # Also prune symlinks and junctions.
+        kept_dirs = []
+        for d in dirnames:
+            d_path = current / d
+            try:
+                is_link = d_path.is_symlink()
+                is_junc = (
+                    os.path.isjunction(str(d_path)) if hasattr(os.path, "isjunction") else False
+                )
+            except (OSError, PermissionError):
+                # Cannot stat this directory; skip it safely.
+                continue
+
+            if _should_skip_dir(d) or is_link or is_junc:
+                continue
+            kept_dirs.append(d)
+
+        dirnames[:] = kept_dirs
+
+        for name in filenames:
+            # Case-insensitive .py extension check
+            if not name.lower().endswith(".py"):
+                continue
+            # Exclude .env and .env.* files
+            n = name.casefold()
+            if n == ".env" or n.startswith(".env."):
+                continue
+
+            file_path = current / name
+
+            try:
+                if file_path.is_symlink():
+                    continue
+            except (OSError, PermissionError):
+                continue
+
+            found.append(file_path)
+
+    # Deterministic sort: normalize separators first, then casefold.
+    # Tie-break with raw relative path so Linux (A.py/a.py) stays stable.
+    def sort_key(p: Path) -> tuple[str, str]:
+        rel = p.relative_to(root_path).as_posix()
+        return (rel.casefold(), rel)
+
+    found.sort(key=sort_key)
+
+    return found
