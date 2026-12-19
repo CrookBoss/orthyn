@@ -9,11 +9,14 @@ Covers:
 - FileNotFoundError on missing directory
 """
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from app.analyzers.file_scanner import discover_python_files
+from app.analyzers.file_scanner import _is_junction, discover_python_files
 
 
 def test_discover_python_files_basic(tmp_path: Path) -> None:
@@ -90,7 +93,7 @@ def test_discover_python_files_ignores_other_dirs(tmp_path: Path) -> None:
     git_dir.mkdir()
     (git_dir / "config.py").write_text("# git config", encoding="utf-8")
 
-    # __pycache__ with .py file (not .pyc, since rglob("*.py") already excludes .pyc)
+    # __pycache__ with .py file to actively verify directory filtering
     pycache_dir = tmp_path / "__pycache__"
     pycache_dir.mkdir()
     (pycache_dir / "cached.py").write_text("# cached", encoding="utf-8")
@@ -214,7 +217,6 @@ def test_discover_python_files_symlink_not_followed(tmp_path: Path) -> None:
     .py files from symbolic links should not be scanned or followed.
     This test catches if the link is followed and leaks outside.
     """
-    import os
 
     # Create a project directory inside tmp_path
     project = tmp_path / "project"
@@ -287,7 +289,7 @@ def test_discover_python_files_raises_on_file_path(tmp_path: Path) -> None:
 
 def test_discover_python_files_empty_py_file(tmp_path: Path) -> None:
     """
-    0 byte boş .py dosyası bulunmalı, hata vermemeli.
+    Empty (0-byte) .py files should be discovered without error.
     """
     empty_py = tmp_path / "empty.py"
     empty_py.write_text("", encoding="utf-8")
@@ -300,7 +302,7 @@ def test_discover_python_files_empty_py_file(tmp_path: Path) -> None:
 
 def test_discover_python_files_uppercase_extension(tmp_path: Path) -> None:
     """
-    .PY (büyük harf) uzantısı da .py olarak bulunmalı.
+    Uppercase .PY extensions should also be discovered.
     """
     (tmp_path / "test.PY").write_text("print('hello')", encoding="utf-8")
     (tmp_path / "normal.py").write_text("print('normal')", encoding="utf-8")
@@ -314,12 +316,11 @@ def test_discover_python_files_uppercase_extension(tmp_path: Path) -> None:
 
 def test_discover_python_files_broken_symlink(tmp_path: Path) -> None:
     """
-    Kırık sembolik link (hedef yok) atlanmalı, hata vermemeli.
-    Windows'ta symlink oluşturulamazsa skip.
+    Broken symbolic links (missing target) should be skipped without error.
+    Skip if a symbolic link cannot be created on Windows.
     """
-    import os
 
-    # Kırık link: hedef yok
+    # Broken symlink pointing to a non-existent target
     broken_link = tmp_path / "broken_link.py"
     try:
         os.symlink("/nonexistent/target.py", broken_link)
@@ -338,8 +339,6 @@ def test_discover_python_files_broken_symlink(tmp_path: Path) -> None:
 
 def test_discover_python_files_skips_junction_on_python_311(tmp_path: Path) -> None:
     """Python 3.11 must skip Windows junctions using the compatibility fallback."""
-    import subprocess
-    import sys
 
     if sys.version_info >= (3, 12):
         pytest.skip("Python 3.12+ provides os.path.isjunction")
@@ -364,4 +363,5 @@ def test_discover_python_files_skips_junction_on_python_311(tmp_path: Path) -> N
     if result.returncode != 0:
         pytest.skip(f"Could not create a Windows junction: {result.stderr.strip()}")
 
+    assert _is_junction(junction)
     assert discover_python_files(project) == [project / "internal.py"]

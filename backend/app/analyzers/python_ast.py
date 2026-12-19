@@ -101,7 +101,11 @@ def _resolve_relative_base(
         list[str] | None: Base package path segments, or None if the relative
             import climbs above the repository root.
     """
-    parts = source_module.split(".") if source_module and source_module != "__init__" else []
+    parts = (
+        source_module.split(".")
+        if source_module and source_module != "__init__"
+        else []
+    )
     # Regular modules resolve relative imports against their enclosing package
     package_parts = parts if is_package else parts[:-1]
     ascend = level - 1
@@ -199,7 +203,9 @@ def extract_imports_from_file(
             is_relative = node.level > 0
             base_parts: list[str] | None = None
             if is_relative:
-                base_parts = _resolve_relative_base(source_module, is_package, node.level)
+                base_parts = _resolve_relative_base(
+                    source_module, is_package, node.level
+                )
                 if base_parts is None:
                     continue
 
@@ -302,7 +308,9 @@ class PythonASTAnalyzer:
         if not resolved_root.is_dir():
             raise FileNotFoundError(f"Project directory not found: '{root_path}'")
 
-        target_graph = graph or UnifiedGraph(project_name=project_name or resolved_root.name)
+        target_graph = graph or UnifiedGraph(
+            project_name=project_name or resolved_root.name
+        )
         python_files = (
             sorted(file_path.resolve() for file_path in files)
             if files is not None

@@ -9,6 +9,7 @@ Orthyn's "Secure File Scanner" (step 3) requirements.
 """
 
 import os
+import stat
 from pathlib import Path
 
 # Default directory and file patterns to exclude.
@@ -37,6 +38,19 @@ def _should_skip_dir(name: str) -> bool:
     """Return True if a directory name should be ignored."""
     n = name.casefold()
     return n in _IGNORED_CF or n.startswith(".env.")
+
+
+def _is_junction(path: Path) -> bool:
+    """Detect directory junctions using the API available in this Python version."""
+    isjunction = getattr(os.path, "isjunction", None)
+
+    if isjunction is not None:
+        return isjunction(path)
+
+    if os.name != "nt":
+        return False
+
+    return getattr(path.lstat(), "st_reparse_tag", None) == stat.IO_REPARSE_TAG_MOUNT_POINT
 
 
 def discover_python_files(root_path: str | Path) -> list[Path]:
@@ -89,9 +103,7 @@ def discover_python_files(root_path: str | Path) -> list[Path]:
             d_path = current / d
             try:
                 is_link = d_path.is_symlink()
-                is_junc = (
-                    os.path.isjunction(str(d_path)) if hasattr(os.path, "isjunction") else False
-                )
+                is_junc = _is_junction(d_path)
             except (OSError, PermissionError):
                 # Cannot stat this directory; skip it safely.
                 continue
