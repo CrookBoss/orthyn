@@ -334,3 +334,34 @@ def test_discover_python_files_broken_symlink(tmp_path: Path) -> None:
     assert result[0].name == "real.py"
     names = [p.name for p in result]
     assert "broken_link.py" not in names
+
+
+def test_discover_python_files_skips_junction_on_python_311(tmp_path: Path) -> None:
+    """Python 3.11 must skip Windows junctions using the compatibility fallback."""
+    import subprocess
+    import sys
+
+    if sys.version_info >= (3, 12):
+        pytest.skip("Python 3.12+ provides os.path.isjunction")
+    if sys.platform != "win32":
+        pytest.skip("Windows junctions are only available on Windows")
+
+    project = tmp_path / "project"
+    outside = tmp_path / "outside"
+    project.mkdir()
+    outside.mkdir()
+
+    (project / "internal.py").write_text("print('internal')", encoding="utf-8")
+    (outside / "external.py").write_text("print('external')", encoding="utf-8")
+
+    junction = project / "linked_directory"
+    result = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(junction), str(outside)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip(f"Could not create a Windows junction: {result.stderr.strip()}")
+
+    assert discover_python_files(project) == [project / "internal.py"]
