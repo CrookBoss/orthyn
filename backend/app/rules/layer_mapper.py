@@ -12,7 +12,11 @@ from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import PurePath
 
-from app.rules.schema import LayerRule
+from pydantic import BaseModel, Field
+
+from app.core.graph import UnifiedGraph
+from app.core.models import NodeType
+from app.rules.schema import ArchitectureConfig, LayerRule
 
 
 def normalize_posix_path(path: str | PurePath) -> str:
@@ -117,3 +121,76 @@ def resolve_layer_for_path(
                 return layer.name
 
     return None
+
+
+_NON_MAPPABLE_NODE_TYPES: frozenset[NodeType] = frozenset(
+    {NodeType.EXTERNAL, NodeType.LAYER}
+)
+
+
+class LayerMappingResult(BaseModel):
+    """Summary of path-to-layer assignments applied to a UnifiedGraph.
+
+    Attributes:
+        assigned (dict[str, str]): Mapping of ``node_id`` to its matched layer name.
+        unassigned (list[str]): Sorted IDs of eligible file-backed nodes that did
+            not match any layer glob pattern.
+        skipped (list[str]): Sorted IDs of nodes intentionally skipped (external,
+            layer-only, lacking a ``file_path``, or preserving an existing layer).
+    """
+
+    assigned: dict[str, str] = Field(default_factory=dict)
+    unassigned: list[str] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list)
+
+
+def assign_layers_to_graph(
+    graph: UnifiedGraph,
+    config: ArchitectureConfig,
+    *,
+    overwrite: bool = False,
+) -> LayerMappingResult:
+    """Assign architectural layers to eligible nodes in a UnifiedGraph.
+
+    Inspects every node via ``graph.to_snapshot()`` in deterministic ID order.
+    ``EXTERNAL`` and ``LAYER`` nodes, nodes without a ``file_path``, and nodes
+    that already have a layer (unless ``overwrite=True``) are skipped. Matching
+    nodes are enriched in place via ``graph.add_node()``.
+
+    Args:
+        graph (UnifiedGraph): Target architecture graph to enrich.
+        config (ArchitectureConfig): Validated architecture rules containing
+            ordered layer definitions.
+        overwrite (bool): If True, replace an existing ``node.layer`` when a
+            matching rule is found. Defaults to False.
+
+    Returns:
+        LayerMappingResult: Structured report of assigned, unassigned, and
+            skipped node IDs.
+    """
+    assigned: dict[str, str] = {}
+    unassigned: list[str] = []
+    skipped: list[str] = []
+
+    for node in graph.to_snapshot().nodes:
+        if node.node_type in _NON_MAPPABLE_NODE_TYPES or not node.file_path:
+            skipped.append(node.id)
+            continue
+
+        if node.layer is not None and not overwrite:
+            skipped.append(node.id)
+            continue
+
+        matched_layer = resolve_layer_for_path(node.file_path, config.layers)
+        if matched_layer is None:
+            unassigned.append(node.id)
+            continue
+
+        graph.add_node(node.model_copy(update={"layer": matched_layer}))
+        assigned[node.id] = matched_layer
+
+    return LayerMappingResult(
+        assigned=assigned,
+        unassigned=unassigned,
+        skipped=skipped,
+    )
