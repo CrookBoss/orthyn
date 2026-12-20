@@ -1,0 +1,66 @@
+version: "1"
+project: sample-ecommerce
+layers:
+  - name: frontend
+    paths:
+      - "frontend/**"
+    description: UI layer
+  - name: api
+    paths:
+      - "api/**"
+    description: API / route layer
+  - name: services
+    paths:
+      - "services/**"
+    description: Business service layer
+  - name: repositories
+    paths:
+      - "repositories/**"
+    description: Data access layer
+  - name: models
+    paths:
+      - "models/**"
+    description: Database model layer
+rules:
+  - id: frontend-to-api
+    from: frontend
+    to: api
+    action: allow
+    severity: high
+    description: Frontend may call the API layer only.
+  - id: api-to-services
+    from: api
+    to: services
+    action: allow
+    severity: high
+    description: API may call the services layer only.
+  - id: services-to-repositories
+    from: services
+    to: repositories
+    action: allow
+    severity: high
+    description: Services may call the repositories layer only.
+  - id: repositories-to-models
+    from: repositories
+    to: models
+    action: allow
+    severity: high
+    description: Repositories may access the models layer only.
+  - id: frontend-no-models
+    from: frontend
+    to: models
+    action: deny
+    severity: critical
+    description: Frontend must not import database models directly.
+  - id: api-no-repositories
+    from: api
+    to: repositories
+    action: deny
+    severity: critical
+    description: API must not bypass services to access repositories directly.
+cycles:
+  id: no-circular-dependencies
+  type: cycle_detection
+  enabled: true
+  severity: high
+  description: No circular imports allowed between any layers.
