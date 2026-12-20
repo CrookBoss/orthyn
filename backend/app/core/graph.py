@@ -107,9 +107,7 @@ class UnifiedGraph:
         # Use relation_type as the multigraph key to merge same-type observations
         edge_key = str(edge.relation_type)
         if self._graph.has_edge(edge.source_id, edge.target_id, key=edge_key):
-            existing: Edge = self._graph.edges[
-                edge.source_id, edge.target_id, edge_key
-            ]["data"]
+            existing: Edge = self._graph.edges[edge.source_id, edge.target_id, edge_key]["data"]
             for evidence in edge.evidences:
                 existing.add_evidence(evidence)
             return existing
@@ -123,9 +121,7 @@ class UnifiedGraph:
         for evidence in edge.evidences:
             stored.add_evidence(evidence)
 
-        self._graph.add_edge(
-            stored.source_id, stored.target_id, key=edge_key, data=stored
-        )
+        self._graph.add_edge(stored.source_id, stored.target_id, key=edge_key, data=stored)
         return stored
 
     def get_edge(

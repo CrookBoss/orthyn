@@ -76,9 +76,7 @@ def load_architecture_config_from_str(
     try:
         return ArchitectureConfig.model_validate(parsed)
     except ValidationError as exc:
-        raise ArchitectureConfigError(
-            _format_validation_error(exc, source_name)
-        ) from exc
+        raise ArchitectureConfigError(_format_validation_error(exc, source_name)) from exc
 
 
 def load_architecture_config(yaml_path: Path) -> ArchitectureConfig:
@@ -98,12 +96,12 @@ def load_architecture_config(yaml_path: Path) -> ArchitectureConfig:
     resolved_path = yaml_path.resolve()
     if not resolved_path.is_file():
         raise FileNotFoundError(f"Architecture config file not found: '{yaml_path}'")
-    
+
     try:
         raw_yaml = resolved_path.read_text(encoding="utf-8")
     except (UnicodeDecodeError, OSError) as exc:
         raise ArchitectureConfigError(
             f"Could not read architecture config '{yaml_path}': {exc}"
         ) from exc
-        
-    return load_architecture_config_from_str(raw_yaml,  source_name=str(yaml_path))
+
+    return load_architecture_config_from_str(raw_yaml, source_name=str(yaml_path))

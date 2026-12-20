@@ -43,9 +43,7 @@ def test_absolute_imports_merge_multiple_evidences_with_line_numbers(
     tmp_path: Path,
 ) -> None:
     """Verify multiple imports between two modules collapse into one edge with proofs."""
-    _write_file(
-        tmp_path, "models/user.py", "class User:\n    pass\n\nclass Role:\n    pass\n"
-    )
+    _write_file(tmp_path, "models/user.py", "class User:\n    pass\n\nclass Role:\n    pass\n")
     _write_file(
         tmp_path,
         "frontend/checkout.py",
@@ -56,9 +54,7 @@ def test_absolute_imports_merge_multiple_evidences_with_line_numbers(
     assert result.files_scanned == 2
     assert result.warnings == []
 
-    edge = result.graph.get_edge(
-        "frontend.checkout", "models.user", RelationType.IMPORTS
-    )
+    edge = result.graph.get_edge("frontend.checkout", "models.user", RelationType.IMPORTS)
     assert edge is not None
     # Two symbols from line 1 plus one direct module import on line 3 = 3 evidences
     assert len(edge.evidences) == 3
@@ -85,9 +81,7 @@ def test_relative_imports_and_package_init_resolution(tmp_path: Path) -> None:
     # Package __init__.py -> sibling module inside pkg
     assert result.graph.get_edge("pkg", "pkg.helper", RelationType.IMPORTS) is not None
     # Subpackage module -> same-level sibling and parent-level helper
-    assert result.graph.get_edge(
-        "pkg.sub.worker", "pkg.sub.sibling", RelationType.IMPORTS
-    )
+    assert result.graph.get_edge("pkg.sub.worker", "pkg.sub.sibling", RelationType.IMPORTS)
     assert result.graph.get_edge("pkg.sub.worker", "pkg.helper", RelationType.IMPORTS)
 
 
@@ -129,9 +123,7 @@ def test_syntax_error_records_warning_without_aborting_scan(tmp_path: Path) -> N
     assert "app/broken.py" in result.warnings[0]
 
     # Healthy module and its dependency must still exist in the resulting graph
-    assert result.graph.get_edge(
-        "app.healthy", "external:requests", RelationType.IMPORTS
-    )
+    assert result.graph.get_edge("app.healthy", "external:requests", RelationType.IMPORTS)
 
 
 def test_ignored_directories_and_explicit_file_list(tmp_path: Path) -> None:
