@@ -4,7 +4,7 @@ Persists and retrieves :class:`models.db_models.User` instances. This layer
 sits above ``models`` and below ``services``.
 """
 
-from benchmarks.sample_ecommerce.models.db_models import User
+from models.db_models import User
 
 
 class UserRepository:
@@ -22,7 +22,7 @@ class UserRepository:
         return self._users.get(user_id)
 
     def find_by_email(self, email: str) -> User | None:
-        """Return the first :class:`User`` matching ``email``."""
+        """Return the first :class:`User` matching ``email``."""
         for user in self._users.values():
             if user.email == email:
                 return user

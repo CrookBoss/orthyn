@@ -4,8 +4,8 @@ Exposes endpoints that orchestrate the frontend request through the service
 layer. Must not reach directly into the repositories layer.
 """
 
-from benchmarks.sample_ecommerce.repositories.user_repo import UserRepository  # architectural violation (2)
-from benchmarks.sample_ecommerce.services.payment_service import PaymentService
+from repositories.user_repo import UserRepository  # architectural violation (2)
+from services.payment_service import PaymentService
 
 
 class CheckoutRoutes:

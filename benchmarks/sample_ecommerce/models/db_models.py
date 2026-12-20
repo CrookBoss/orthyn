@@ -7,7 +7,6 @@ import from any other application layer.
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Optional
 
 
 @dataclass
@@ -17,7 +16,7 @@ class User:
     user_id: int
     email: str
     full_name: str
-    created_at: datetime
+    created_at: datetime | None = None
 
 
 @dataclass
@@ -40,4 +39,4 @@ class Order:
     quantity: int
     total_price: float
     status: str = "pending"
-    created_at: Optional[datetime] = None
+    created_at: datetime | None = None

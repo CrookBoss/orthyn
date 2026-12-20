@@ -4,7 +4,7 @@ Authorizes and captures payments for orders. Collaborates with
 :class:`services.order_service.OrderService` to confirm payments.
 """
 
-from benchmarks.sample_ecommerce.services.order_service import OrderService
+from services.order_service import OrderService
 
 
 class PaymentService:
