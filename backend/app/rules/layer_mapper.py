@@ -123,9 +123,7 @@ def resolve_layer_for_path(
     return None
 
 
-_NON_MAPPABLE_NODE_TYPES: frozenset[NodeType] = frozenset(
-    {NodeType.EXTERNAL, NodeType.LAYER}
-)
+_NON_MAPPABLE_NODE_TYPES: frozenset[NodeType] = frozenset({NodeType.EXTERNAL, NodeType.LAYER})
 
 
 class LayerMappingResult(BaseModel):

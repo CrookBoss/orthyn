@@ -178,9 +178,7 @@ cycles:
   id: shared-id
   enabled: true
 """
-    with pytest.raises(
-        ArchitectureConfigError, match="duplicates a dependency rule id"
-    ):
+    with pytest.raises(ArchitectureConfigError, match="duplicates a dependency rule id"):
         load_architecture_config_from_str(cycle_collision)
 
 

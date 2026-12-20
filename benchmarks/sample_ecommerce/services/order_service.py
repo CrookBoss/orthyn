@@ -6,6 +6,7 @@ the user repository to resolve customer information.
 """
 
 from repositories.user_repo import UserRepository
+
 from services.payment_service import PaymentService
 
 
@@ -22,7 +23,6 @@ class OrderService:
 
     def mark_paid(self, order_id: int) -> None:
         """Mark the order with ``order_id`` as paid."""
-        pass
 
     def resolve_user(self, user_id: int):
         """Look up a user through the repository layer."""

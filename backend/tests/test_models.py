@@ -42,12 +42,8 @@ def test_evidence_validation_bounds() -> None:
 def test_multi_source_evidence_merges_into_single_edge() -> None:
     """Verify code and runtime proofs merge onto one edge without duplicate entries."""
     graph = UnifiedGraph(project_name="demo-ecommerce")
-    graph.add_node(
-        Node(id="service.payment", name="Payment Service", node_type=NodeType.SERVICE)
-    )
-    graph.add_node(
-        Node(id="db.payment", name="Payment DB", node_type=NodeType.DATABASE)
-    )
+    graph.add_node(Node(id="service.payment", name="Payment Service", node_type=NodeType.SERVICE))
+    graph.add_node(Node(id="db.payment", name="Payment DB", node_type=NodeType.DATABASE))
 
     code_evidence = Evidence(
         source_type=EvidenceSource.CODE,
@@ -112,12 +108,8 @@ def test_impact_scope_and_direct_dependencies() -> None:
         graph.add_node(Node(id=node_id, name=node_id.title(), node_type=NodeType.LAYER))
 
     # Build a 4-tier dependency chain: frontend -> api -> service -> database
-    graph.add_edge(
-        Edge(source_id="frontend", target_id="api", relation_type=RelationType.CALLS)
-    )
-    graph.add_edge(
-        Edge(source_id="api", target_id="service", relation_type=RelationType.IMPORTS)
-    )
+    graph.add_edge(Edge(source_id="frontend", target_id="api", relation_type=RelationType.CALLS))
+    graph.add_edge(Edge(source_id="api", target_id="service", relation_type=RelationType.IMPORTS))
     graph.add_edge(
         Edge(
             source_id="service",
@@ -138,15 +130,9 @@ def test_cycle_detection() -> None:
     for node_id in ("mod.a", "mod.b", "mod.c"):
         graph.add_node(Node(id=node_id, name=node_id, node_type=NodeType.MODULE))
 
-    graph.add_edge(
-        Edge(source_id="mod.a", target_id="mod.b", relation_type=RelationType.IMPORTS)
-    )
-    graph.add_edge(
-        Edge(source_id="mod.b", target_id="mod.c", relation_type=RelationType.IMPORTS)
-    )
-    graph.add_edge(
-        Edge(source_id="mod.c", target_id="mod.a", relation_type=RelationType.IMPORTS)
-    )
+    graph.add_edge(Edge(source_id="mod.a", target_id="mod.b", relation_type=RelationType.IMPORTS))
+    graph.add_edge(Edge(source_id="mod.b", target_id="mod.c", relation_type=RelationType.IMPORTS))
+    graph.add_edge(Edge(source_id="mod.c", target_id="mod.a", relation_type=RelationType.IMPORTS))
 
     cycles = graph.detect_cycles()
     assert len(cycles) == 1
@@ -156,12 +142,8 @@ def test_cycle_detection() -> None:
 def test_snapshot_json_round_trip() -> None:
     """Verify an exported ArchitectureSnapshot survives JSON serialization intact."""
     graph = UnifiedGraph(project_name="orthyn-demo")
-    graph.add_node(
-        Node(id="frontend", name="Frontend", node_type=NodeType.LAYER, layer="frontend")
-    )
-    graph.add_node(
-        Node(id="db", name="Database", node_type=NodeType.DATABASE, layer="database")
-    )
+    graph.add_node(Node(id="frontend", name="Frontend", node_type=NodeType.LAYER, layer="frontend"))
+    graph.add_node(Node(id="db", name="Database", node_type=NodeType.DATABASE, layer="database"))
 
     violation_evidence = Evidence(
         source_type=EvidenceSource.CODE,
