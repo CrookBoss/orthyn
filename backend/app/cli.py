@@ -6,6 +6,7 @@ JSON payloads, and inspecting architectural violations with CI-friendly exit
 codes.
 """
 
+import json
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -16,7 +17,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from app.core.models import EvidenceSource, Severity, Violation
+from app.core.models import EvidenceSource, Node, Severity, Violation
 from app.rules import ArchitectureConfigError
 from app.services import AnalysisResult, run_architecture_analysis
 
@@ -254,6 +255,164 @@ def scan(
 
     if _has_failing_violation(result.snapshot.violations, fail_on):
         raise typer.Exit(code=1)
+
+
+def _render_impact_table(
+    *,
+    project_name: str,
+    target_node: Node,
+    direct_dependencies: list[str],
+    impacted_nodes: list[str],
+    nodes_by_id: dict[str, Node],
+    console: Console,
+) -> None:
+    """Render a Rich summary panel and tables for upstream impact analysis."""
+    layer_label = target_node.layer or "unassigned"
+    file_label = target_node.file_path or "-"
+    impact_color = "bold yellow" if impacted_nodes else "bold green"
+
+    summary_lines = [
+        f"[bold]Project:[/bold]             {escape(project_name)}",
+        f"[bold]Target Node:[/bold]         {escape(target_node.id)}",
+        f"[bold]Layer:[/bold]               {escape(layer_label)}",
+        f"[bold]File:[/bold]                {escape(file_label)}",
+        (
+            f"[bold]Direct Dependencies:[/bold] {len(direct_dependencies)}  |  "
+            f"[bold]Impacted Upstream Nodes:[/bold] "
+            f"[{impact_color}]{len(impacted_nodes)}[/{impact_color}]"
+        ),
+    ]
+    console.print(Panel("\n".join(summary_lines), title="Orthyn Impact Analysis", expand=False))
+
+    if impacted_nodes:
+        impact_table = Table(title="Impacted Upstream Modules", show_lines=False)
+        impact_table.add_column("Node ID", style="bold yellow", overflow="fold")
+        impact_table.add_column("Layer", no_wrap=True)
+        impact_table.add_column("File", overflow="fold")
+
+        for node_id in impacted_nodes:
+            node = nodes_by_id.get(node_id)
+            impact_table.add_row(
+                escape(node_id),
+                escape(node.layer or "-") if node else "-",
+                escape(node.file_path or "-") if node else "-",
+            )
+        console.print(impact_table)
+    else:
+        console.print("[green]No upstream modules depend on this node.[/green]")
+
+    if direct_dependencies:
+        dep_table = Table(title="Direct Dependencies", show_lines=False)
+        dep_table.add_column("Node ID", style="cyan", overflow="fold")
+        dep_table.add_column("Layer", no_wrap=True)
+        dep_table.add_column("File", overflow="fold")
+
+        for node_id in direct_dependencies:
+            node = nodes_by_id.get(node_id)
+            dep_table.add_row(
+                escape(node_id),
+                escape(node.layer or "-") if node else "-",
+                escape(node.file_path or "-") if node else "-",
+            )
+        console.print(dep_table)
+
+
+@app.command()
+def impact(
+    project_path: Annotated[
+        Path,
+        typer.Argument(
+            help="Root directory of the Python project to inspect.",
+        ),
+    ],
+    node_id: Annotated[
+        str,
+        typer.Argument(
+            help="Module or external node ID to analyze (e.g. 'models.db_models').",
+        ),
+    ],
+    config: Annotated[
+        Path | None,
+        typer.Option(
+            "--config",
+            "-c",
+            help="Explicit path to architecture.yaml (defaults to <project_path>/architecture.yaml).",
+        ),
+    ] = None,
+    output_format: Annotated[
+        OutputFormat,
+        typer.Option(
+            "--format",
+            "-f",
+            case_sensitive=False,
+            help="Terminal output format: 'table' or 'json'.",
+        ),
+    ] = OutputFormat.TABLE,
+    include_external: Annotated[
+        bool,
+        typer.Option(
+            "--include-external/--no-external",
+            help="Include third-party imports as EXTERNAL nodes in the graph.",
+        ),
+    ] = True,
+    include_stdlib: Annotated[
+        bool,
+        typer.Option(
+            "--include-stdlib/--no-stdlib",
+            help="Include Python standard-library imports as EXTERNAL nodes.",
+        ),
+    ] = False,
+) -> None:
+    """Show direct dependencies and upstream blast radius for a target node."""
+    try:
+        result = run_architecture_analysis(
+            project_path,
+            config_path=config,
+            include_external=include_external,
+            include_stdlib=include_stdlib,
+        )
+    except (
+        FileNotFoundError,
+        NotADirectoryError,
+        IsADirectoryError,
+        ArchitectureConfigError,
+    ) as exc:
+        _stderr_console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        raise typer.Exit(code=2) from exc
+
+    nodes_by_id = {node.id: node for node in result.snapshot.nodes}
+    target_node = nodes_by_id.get(node_id)
+    if target_node is None:
+        _stderr_console.print(
+            f"[bold red]Error:[/bold red] Node '{escape(node_id)}' was not found in "
+            f"'{escape(result.snapshot.project_name)}'."
+        )
+        raise typer.Exit(code=2)
+
+    direct_dependencies = sorted(result.graph.get_direct_dependencies(node_id))
+    impacted_nodes = sorted(result.graph.get_impact_scope(node_id))
+
+    if output_format == OutputFormat.JSON:
+        payload = {
+            "project_name": result.snapshot.project_name,
+            "node_id": target_node.id,
+            "layer": target_node.layer,
+            "file_path": target_node.file_path,
+            "direct_dependencies": direct_dependencies,
+            "impacted_nodes": impacted_nodes,
+            "impact_count": len(impacted_nodes),
+        }
+        typer.echo(json.dumps(payload, indent=2))
+        return
+
+    _render_impact_table(
+        project_name=result.snapshot.project_name,
+        target_node=target_node,
+        direct_dependencies=direct_dependencies,
+        impacted_nodes=impacted_nodes,
+        nodes_by_id=nodes_by_id,
+        console=_stdout_console,
+    )
 
 
 if __name__ == "__main__":

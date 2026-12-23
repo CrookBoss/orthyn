@@ -24,6 +24,9 @@ dev = [
     "ruff>=0.7.0",
 ]
 
+[project.scripts]
+orthyn = "app.cli:app"
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["app*"]
