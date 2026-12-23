@@ -23,7 +23,7 @@ from app.services import AnalysisResult, run_architecture_analysis
 
 app = typer.Typer(
     name="orthyn",
-    help="Orthyn - Evidence-backend software architecture analyzer.",
+    help="Orthyn - Evidence-backed software architecture analyzer.",
     no_args_is_help=True,
 )
 
