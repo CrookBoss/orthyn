@@ -1,5 +1,11 @@
 """Public exports for Orthyn's architecture rule schemas and YAML loader."""
 
+from app.rules.engine import (
+    RuleEvaluationResult,
+    evaluate_architecture_rules,
+    evaluate_cycle_rules,
+    evaluate_dependency_rules,
+)
 from app.rules.layer_mapper import (
     LayerMappingResult,
     assign_layers_to_graph,
@@ -28,7 +34,11 @@ __all__ = [
     "LayerMappingResult",
     "LayerRule",
     "RuleAction",
+    "RuleEvaluationResult",
     "assign_layers_to_graph",
+    "evaluate_architecture_rules",
+    "evaluate_cycle_rules",
+    "evaluate_dependency_rules",
     "load_architecture_config",
     "load_architecture_config_from_str",
     "matches_glob_pattern",
