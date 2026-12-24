@@ -1,12 +1,11 @@
-from fastapi import FastAPI
+"""Orthyn Engine application entry point.
 
-app = FastAPI(
-    title="Orthyn Engine",
-    version="0.1.0",
-    description="Local-first Architecture Intelligence Platform",
-)
+Re-exports the FastAPI application from :mod:`app.api.main` so that both
+``uvicorn app.api.main:app`` and ``uvicorn app.main:app`` serve the full
+``/api/v1`` surface with CORS enabled.
+"""
 
+from app.api.main import app  # noqa: F401  (re-exported for uvicorn app.main:app)
 
-@app.get("/health")
-def health_check() -> dict[str, str]:
-    return {"status": "ok", "service": "orthyn-engine", "version": "0.1.0"}
+__all__ = ["app"]
+
