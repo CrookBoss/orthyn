@@ -4,11 +4,10 @@ All route code depends only on the :class:`ScanStore` interface, so swapping in 
 database-backed implementation later requires no changes to ``routes.py``.
 """
 
-from datetime import UTC, datetime
-from uuid import uuid4
+from datetime import datetime
 
 from app.core.graph import UnifiedGraph
-from app.core.models import ArchitectureSnapshot, GraphSummary, Violation
+from app.core.models import ArchitectureSnapshot, Violation
 
 from .schemas import ImpactResponse, new_scan_id, utc_now
 
@@ -93,11 +92,7 @@ class ScanStore:
         violations = list(stored.snapshot.violations)
         if severity is not None:
             target = severity.strip().lower()
-            violations = [
-                v
-                for v in violations
-                if v.severity.value.lower() == target
-            ]
+            violations = [v for v in violations if v.severity.value.lower() == target]
         return violations
 
     def get_impact(self, scan_id: str, node_id: str) -> ImpactResponse | None:

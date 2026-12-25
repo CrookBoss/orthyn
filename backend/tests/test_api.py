@@ -6,7 +6,6 @@ defined in :mod:`app.api.main`.
 
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app.api.main import app
@@ -21,6 +20,7 @@ client = TestClient(app)
 # Health
 # ---------------------------------------------------------------------------
 
+
 def test_health_endpoint() -> None:
     """GET /api/v1/health returns status ok and version 0.1.0."""
     response = client.get("/api/v1/health")
@@ -32,6 +32,7 @@ def test_health_endpoint() -> None:
 # ---------------------------------------------------------------------------
 # Scan creation
 # ---------------------------------------------------------------------------
+
 
 def test_create_scan_sample_ecommerce() -> None:
     """POST /api/v1/scans on sample_ecommerce returns 201 with a snapshot."""
@@ -87,6 +88,7 @@ def test_create_scan_broken_architecture_yaml(tmp_path: Path) -> None:
 # Scan listing
 # ---------------------------------------------------------------------------
 
+
 def test_list_scans() -> None:
     """GET /api/v1/scans returns a list of scan summaries."""
     client.post(
@@ -108,6 +110,7 @@ def test_list_scans() -> None:
 # ---------------------------------------------------------------------------
 # Scan detail
 # ---------------------------------------------------------------------------
+
 
 def test_get_scan_detail() -> None:
     """GET /api/v1/scans/{scan_id} returns the full ArchitectureSnapshot."""
@@ -132,9 +135,11 @@ def test_get_scan_not_found() -> None:
     response = client.get("/api/v1/scans/00000000-0000-0000-0000-000000000000")
     assert response.status_code == 404, response.text
 
+
 # ---------------------------------------------------------------------------
 # Violations
 # ---------------------------------------------------------------------------
+
 
 def test_get_violations_all() -> None:
     """GET /api/v1/scans/{scan_id}/violations returns all violations."""
@@ -186,14 +191,14 @@ def test_get_violations_filter_critical_case_insensitive() -> None:
 
 def test_get_violations_scan_not_found() -> None:
     """GET /api/v1/scans/{scan_id}/violations with unknown id returns 404."""
-    response = client.get(
-        "/api/v1/scans/00000000-0000-0000-0000-000000000000/violations"
-    )
+    response = client.get("/api/v1/scans/00000000-0000-0000-0000-000000000000/violations")
     assert response.status_code == 404, response.text
+
 
 # ---------------------------------------------------------------------------
 # Impact
 # ---------------------------------------------------------------------------
+
 
 def test_impact_models_db_models() -> None:
     """GET /api/v1/scans/{scan_id}/impact?node_id=models.db_models.

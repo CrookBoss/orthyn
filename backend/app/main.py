@@ -5,7 +5,6 @@ Re-exports the FastAPI application from :mod:`app.api.main` so that both
 ``/api/v1`` surface with CORS enabled.
 """
 
-from app.api.main import app  # noqa: F401  (re-exported for uvicorn app.main:app)
+from app.api.main import app
 
 __all__ = ["app"]
-

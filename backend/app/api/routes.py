@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, HTTPException, Query, status
 
+from app.core.models import ArchitectureSnapshot, Violation
 from app.rules import ArchitectureConfigError
 from app.services import run_architecture_analysis
 
@@ -26,6 +27,7 @@ store = ScanStore()
 # Health
 # ---------------------------------------------------------------------------
 
+
 @router.get(
     "/health",
     response_model=dict[str, str],
@@ -40,6 +42,7 @@ def health_check() -> dict[str, str]:
 # ---------------------------------------------------------------------------
 # Scans
 # ---------------------------------------------------------------------------
+
 
 @router.post(
     "/scans",
@@ -63,12 +66,12 @@ def create_scan(request: ScanRequest) -> ScanResponse:
     except FileNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Project path not found: '{request.project_path}'",
+            detail=str(exc),
         ) from exc
     except NotADirectoryError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Project path must be a directory: '{request.project_path}'",
+            detail=str(exc),
         ) from exc
     except IsADirectoryError as exc:
         raise HTTPException(
@@ -77,7 +80,7 @@ def create_scan(request: ScanRequest) -> ScanResponse:
         ) from exc
     except ArchitectureConfigError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
 
@@ -114,12 +117,12 @@ def list_scans() -> list[ScanListItem]:
 
 @router.get(
     "/scans/{scan_id}",
-    response_model=dict,
+    response_model=ArchitectureSnapshot,
     responses={404: {"model": ErrorResponse}},
     summary="Get full scan snapshot",
     tags=["scans"],
 )
-def get_scan(scan_id: str) -> dict:
+def get_scan(scan_id: str) -> ArchitectureSnapshot:
     """Return the full :class:`ArchitectureSnapshot` for a scan."""
     stored = store.get(scan_id)
     if stored is None:
@@ -127,12 +130,12 @@ def get_scan(scan_id: str) -> dict:
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Scan '{scan_id}' not found",
         )
-    return stored.snapshot.model_dump()
+    return stored.snapshot
 
 
 @router.get(
     "/scans/{scan_id}/violations",
-    response_model=list[dict],
+    response_model=list[Violation],
     responses={404: {"model": ErrorResponse}},
     summary="Get violations for a scan",
     tags=["violations"],
@@ -143,7 +146,7 @@ def get_violations(
         default=None,
         description="Filter by severity (case-insensitive): critical, high, medium, low.",
     ),
-) -> list[dict]:
+) -> list[Violation]:
     """Return violations for a scan, optionally filtered by severity."""
     stored = store.get(scan_id)
     if stored is None:
@@ -151,8 +154,7 @@ def get_violations(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Scan '{scan_id}' not found",
         )
-    violations = store.get_violations(scan_id, severity=severity)
-    return [v.model_dump() for v in violations]
+    return store.get_violations(scan_id, severity=severity)
 
 
 @router.get(
